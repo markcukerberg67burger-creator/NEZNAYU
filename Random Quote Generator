@@ -1,0 +1,332 @@
+import tkinter as tk
+from tkinter import ttk, messagebox
+import random
+import json
+import os
+from datetime import datetime
+
+# Предопределённые цитаты
+DEFAULT_QUOTES = [
+    {"text": "Будь изменением, которое ты хочешь видеть в мире.", "author": "Махатма Ганди", "topic": "мотивация"},
+    {"text": "Жизнь - это то, что с тобой происходит, пока ты строишь планы.", "author": "Джон Леннон", "topic": "жизнь"},
+    {"text": "Только те, кто рискуют зайти далеко, могут узнать, как далеко можно зайти.", "author": "Т.С. Элиот", "topic": "риск"},
+    {"text": "Воплотите свои мечты в реальность.", "author": "Генри Дэвид Торо", "topic": "мотивация"},
+    {"text": "Сложность — это оправдание, которое судьба не принимает.", "author": "Симона де Бовуар", "topic": "философия"},
+    {"text": "Успех - это способность идти от неудачи к неудаче, не теряя энтузиазма.", "author": "Уинстон Черчилль", "topic": "успех"},
+    {"text": "Лучший способ предсказать будущее - создать его.", "author": "Питер Друкер", "topic": "мотивация"},
+    {"text": "Знание - сила.", "author": "Фрэнсис Бэкон", "topic": "философия"},
+]
+
+HISTORY_FILE = "quotes_history.json"
+
+class QuoteGenerator:
+    def __init__(self, root):
+        self.root = root
+        self.root.title("Random Quote Generator - Генератор случайных цитат")
+        self.root.geometry("800x650")
+        self.root.resizable(False, False)
+        
+        # Установка иконки (опционально, если есть файл)
+        try:
+            self.root.iconbitmap('quote.ico')
+        except:
+            pass
+        
+        # Загрузка истории
+        self.history = self.load_history()
+        self.quotes = DEFAULT_QUOTES.copy()
+        
+        # Применение стилей
+        self.set_styles()
+        
+        # Создание интерфейса
+        self.create_widgets()
+        self.update_history_display()
+    
+    def set_styles(self):
+        """Настройка цветовой схемы"""
+        self.colors = {
+            'bg': '#f0f0f0',
+            'primary': '#4CAF50',
+            'secondary': '#2196F3',
+            'danger': '#f44336',
+            'warning': '#ff9800',
+            'text': '#333333',
+            'quote_bg': '#ffffff'
+        }
+        self.root.configure(bg=self.colors['bg'])
+    
+    def create_widgets(self):
+        # Заголовок
+        title_frame = tk.Frame(self.root, bg=self.colors['primary'], height=60)
+        title_frame.pack(fill="x")
+        title_frame.pack_propagate(False)
+        
+        title_label = tk.Label(title_frame, text="✨ ГЕНЕРАТОР СЛУЧАЙНЫХ ЦИТАТ ✨", 
+                               font=("Arial", 18, "bold"), 
+                               bg=self.colors['primary'], fg="white")
+        title_label.pack(expand=True)
+        
+        # Рамка для генерации
+        frame_gen = tk.LabelFrame(self.root, text="🎲 Генерация цитаты", 
+                                  font=("Arial", 12, "bold"),
+                                  bg=self.colors['bg'], fg=self.colors['text'],
+                                  padx=15, pady=10)
+        frame_gen.pack(fill="x", padx=15, pady=10)
+        
+        self.btn_generate = tk.Button(frame_gen, text="СГЕНЕРИРОВАТЬ ЦИТАТУ", 
+                                      command=self.generate_quote,
+                                      bg=self.colors['primary'], fg="white", 
+                                      font=("Arial", 12, "bold"),
+                                      height=2, cursor="hand2")
+        self.btn_generate.pack(pady=10)
+        
+        # Рамка для отображения цитаты
+        quote_frame = tk.Frame(frame_gen, bg=self.colors['quote_bg'], relief="groove", bd=2)
+        quote_frame.pack(fill="both", padx=10, pady=10)
+        
+        self.lbl_quote = tk.Label(quote_frame, text="Нажмите кнопку, чтобы получить цитату", 
+                                  wraplength=700, font=("Arial", 12, "italic"), 
+                                  fg=self.colors['text'], bg=self.colors['quote_bg'],
+                                  padx=20, pady=20)
+        self.lbl_quote.pack()
+        
+        self.lbl_author = tk.Label(quote_frame, text="", font=("Arial", 11, "bold"), 
+                                   fg=self.colors['secondary'], bg=self.colors['quote_bg'])
+        self.lbl_author.pack(pady=(0, 10))
+        
+        # Рамка фильтров
+        frame_filter = tk.LabelFrame(self.root, text="🔍 Фильтрация истории", 
+                                     font=("Arial", 11, "bold"),
+                                     bg=self.colors['bg'], fg=self.colors['text'],
+                                     padx=15, pady=10)
+        frame_filter.pack(fill="x", padx=15, pady=10)
+        
+        # Автор фильтр
+        tk.Label(frame_filter, text="Автор:", font=("Arial", 10),
+                bg=self.colors['bg']).grid(row=0, column=0, padx=5, pady=5, sticky="e")
+        self.author_filter = tk.Entry(frame_filter, width=25, font=("Arial", 10))
+        self.author_filter.grid(row=0, column=1, padx=5, pady=5)
+        self.author_filter.bind("<KeyRelease>", lambda e: self.update_history_display())
+        
+        # Тема фильтр
+        tk.Label(frame_filter, text="Тема:", font=("Arial", 10),
+                bg=self.colors['bg']).grid(row=0, column=2, padx=5, pady=5, sticky="e")
+        self.topic_filter = tk.Entry(frame_filter, width=25, font=("Arial", 10))
+        self.topic_filter.grid(row=0, column=3, padx=5, pady=5)
+        self.topic_filter.bind("<KeyRelease>", lambda e: self.update_history_display())
+        
+        # Кнопка сброса фильтров
+        self.btn_reset = tk.Button(frame_filter, text="Сбросить фильтры", 
+                                   command=self.reset_filters,
+                                   bg=self.colors['warning'], fg="white",
+                                   font=("Arial", 9), cursor="hand2")
+        self.btn_reset.grid(row=0, column=4, padx=10, pady=5)
+        
+        # Список истории
+        frame_history = tk.LabelFrame(self.root, text="📜 История цитат", 
+                                      font=("Arial", 11, "bold"),
+                                      bg=self.colors['bg'], fg=self.colors['text'],
+                                      padx=15, pady=10)
+        frame_history.pack(fill="both", expand=True, padx=15, pady=10)
+        
+        # Создание фрейма для списка и скроллбара
+        list_frame = tk.Frame(frame_history, bg=self.colors['bg'])
+        list_frame.pack(fill="both", expand=True)
+        
+        self.history_listbox = tk.Listbox(list_frame, height=12, font=("Arial", 10),
+                                          selectmode=tk.SINGLE, bg="white",
+                                          fg=self.colors['text'], selectbackground=self.colors['secondary'])
+        self.history_listbox.pack(side="left", fill="both", expand=True)
+        
+        scrollbar = tk.Scrollbar(list_frame, orient="vertical", command=self.history_listbox.yview)
+        scrollbar.pack(side="right", fill="y")
+        self.history_listbox.config(yscrollcommand=scrollbar.set)
+        
+        # Кнопки управления
+        btn_frame = tk.Frame(self.root, bg=self.colors['bg'])
+        btn_frame.pack(fill="x", padx=15, pady=(0, 15))
+        
+        self.btn_add = tk.Button(btn_frame, text="➕ Добавить цитату", 
+                                 command=self.add_quote,
+                                 bg=self.colors['secondary'], fg="white",
+                                 font=("Arial", 10, "bold"), cursor="hand2",
+                                 padx=20, pady=5)
+        self.btn_add.pack(side="left", padx=5)
+        
+        self.btn_clear = tk.Button(btn_frame, text="🗑️ Очистить историю", 
+                                   command=self.clear_history,
+                                   bg=self.colors['danger'], fg="white",
+                                   font=("Arial", 10, "bold"), cursor="hand2",
+                                   padx=20, pady=5)
+        self.btn_clear.pack(side="left", padx=5)
+        
+        # Информационная метка
+        self.info_label = tk.Label(btn_frame, text=f"📊 Всего цитат в библиотеке: {len(self.quotes)}", 
+                                   font=("Arial", 9), bg=self.colors['bg'], fg=self.colors['text'])
+        self.info_label.pack(side="right", padx=10)
+    
+    def generate_quote(self):
+        """Генерация случайной цитаты"""
+        if not self.quotes:
+            messagebox.showwarning("Нет цитат", "Список цитат пуст. Добавьте новые цитаты через кнопку 'Добавить цитату'.")
+            return
+        
+        quote = random.choice(self.quotes)
+        self.lbl_quote.config(text=f"«{quote['text']}»")
+        self.lbl_author.config(text=f"— {quote['author']} (Тема: {quote['topic']})")
+        
+        # Сохраняем в историю с временной меткой
+        entry = {
+            "text": quote['text'],
+            "author": quote['author'],
+            "topic": quote['topic'],
+            "timestamp": datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+        }
+        self.history.append(entry)
+        self.save_history()
+        self.update_history_display()
+        
+        # Анимация кнопки
+        self.btn_generate.config(relief="sunken")
+        self.root.after(100, lambda: self.btn_generate.config(relief="raised"))
+    
+    def update_history_display(self):
+        """Обновление отображения истории с фильтрацией"""
+        self.history_listbox.delete(0, tk.END)
+        author_query = self.author_filter.get().strip().lower()
+        topic_query = self.topic_filter.get().strip().lower()
+        
+        filtered = self.history
+        if author_query:
+            filtered = [q for q in filtered if author_query in q['author'].lower()]
+        if topic_query:
+            filtered = [q for q in filtered if topic_query in q['topic'].lower()]
+        
+        if not filtered:
+            self.history_listbox.insert(tk.END, "Нет цитат, соответствующих фильтрам")
+            return
+        
+        for i, item in enumerate(filtered, 1):
+            display = f"{i}. [{item['timestamp']}] {item['author']} | {item['topic']} | {item['text'][:80]}"
+            if len(item['text']) > 80:
+                display += "..."
+            self.history_listbox.insert(tk.END, display)
+    
+    def reset_filters(self):
+        """Сброс фильтров"""
+        self.author_filter.delete(0, tk.END)
+        self.topic_filter.delete(0, tk.END)
+        self.update_history_display()
+    
+    def add_quote(self):
+        """Добавление новой цитаты"""
+        dialog = tk.Toplevel(self.root)
+        dialog.title("Добавить новую цитату")
+        dialog.geometry("500x400")
+        dialog.resizable(False, False)
+        dialog.configure(bg=self.colors['bg'])
+        
+        # Центрирование окна
+        dialog.transient(self.root)
+        dialog.grab_set()
+        
+        # Заголовок окна
+        tk.Label(dialog, text="Добавление новой цитаты", 
+                font=("Arial", 14, "bold"), bg=self.colors['bg']).pack(pady=10)
+        
+        # Текст цитаты
+        tk.Label(dialog, text="Текст цитаты:", font=("Arial", 11), bg=self.colors['bg']).pack(pady=(10, 5))
+        text_entry = tk.Text(dialog, height=5, width=50, font=("Arial", 10))
+        text_entry.pack(pady=5, padx=20)
+        
+        # Автор
+        tk.Label(dialog, text="Автор:", font=("Arial", 11), bg=self.colors['bg']).pack(pady=(10, 5))
+        author_entry = tk.Entry(dialog, width=40, font=("Arial", 10))
+        author_entry.pack(pady=5, padx=20)
+        
+        # Тема
+        tk.Label(dialog, text="Тема:", font=("Arial", 11), bg=self.colors['bg']).pack(pady=(10, 5))
+        topic_entry = tk.Entry(dialog, width=40, font=("Arial", 10))
+        topic_entry.pack(pady=5, padx=20)
+        
+        def save_new():
+            text = text_entry.get("1.0", tk.END).strip()
+            author = author_entry.get().strip()
+            topic = topic_entry.get().strip()
+            
+            # Проверка на пустые строки
+            if not text:
+                messagebox.showerror("Ошибка", "Текст цитаты не может быть пустым!")
+                return
+            if not author:
+                messagebox.showerror("Ошибка", "Имя автора не может быть пустым!")
+                return
+            if not topic:
+                messagebox.showerror("Ошибка", "Тема не может быть пустой!")
+                return
+            
+            # Добавление цитаты
+            new_quote = {"text": text, "author": author, "topic": topic}
+            self.quotes.append(new_quote)
+            self.info_label.config(text=f"📊 Всего цитат в библиотеке: {len(self.quotes)}")
+            messagebox.showinfo("Успех", f"Цитата успешно добавлена!\n\nАвтор: {author}\nТема: {topic}")
+            dialog.destroy()
+        
+        # Кнопки
+        btn_frame = tk.Frame(dialog, bg=self.colors['bg'])
+        btn_frame.pack(pady=20)
+        
+        tk.Button(btn_frame, text="Сохранить", command=save_new,
+                 bg=self.colors['primary'], fg="white", font=("Arial", 10, "bold"),
+                 padx=20, pady=5, cursor="hand2").pack(side="left", padx=10)
+        
+        tk.Button(btn_frame, text="Отмена", command=dialog.destroy,
+                 bg=self.colors['danger'], fg="white", font=("Arial", 10, "bold"),
+                 padx=20, pady=5, cursor="hand2").pack(side="left", padx=10)
+    
+    def clear_history(self):
+        """Очистка истории"""
+        if not self.history:
+            messagebox.showinfo("Информация", "История уже пуста!")
+            return
+        
+        if messagebox.askyesno("Подтверждение", "Вы уверены, что хотите очистить всю историю?\nЭто действие нельзя отменить."):
+            self.history = []
+            self.save_history()
+            self.update_history_display()
+            messagebox.showinfo("Очищено", "История успешно очищена.")
+    
+    def load_history(self):
+        """Загрузка истории из JSON файла"""
+        if os.path.exists(HISTORY_FILE):
+            try:
+                with open(HISTORY_FILE, "r", encoding="utf-8") as f:
+                    return json.load(f)
+            except:
+                return []
+        return []
+    
+    def save_history(self):
+        """Сохранение истории в JSON файл"""
+        try:
+            with open(HISTORY_FILE, "w", encoding="utf-8") as f:
+                json.dump(self.history, f, ensure_ascii=False, indent=2)
+        except Exception as e:
+            messagebox.showerror("Ошибка", f"Не удалось сохранить историю: {str(e)}")
+
+def main():
+    """Главная функция запуска приложения"""
+    root = tk.Tk()
+    app = QuoteGenerator(root)
+    
+    # Обработка закрытия окна
+    def on_closing():
+        app.save_history()
+        root.destroy()
+    
+    root.protocol("WM_DELETE_WINDOW", on_closing)
+    root.mainloop()
+
+if __name__ == "__main__":
+    main()
